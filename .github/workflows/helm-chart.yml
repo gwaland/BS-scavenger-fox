@@ -18,40 +18,53 @@ jobs:
       - name: Setup Helm
         uses: azure/setup-helm@v4
 
-      - name: Lint FCC app chart
-        run: helm lint chart
-
-      - name: Lint FCC Postgres chart
-        run: helm lint fcc-postgres
-
-      - name: Render FCC app default database path
-        run: helm template scavenger-fox chart >/tmp/scavenger-fox-default.yaml
-
-      - name: Verify FCC app render matches M14 env contract
+      - name: Lint FCC charts in paused and enabled states
         run: |
-          grep -q 'name: ADMIN_PUBLIC_BASE_URL' /tmp/scavenger-fox-default.yaml
-          grep -q 'value: "https://fcc.bluestripes.net/admin"' /tmp/scavenger-fox-default.yaml
-          grep -q 'name: ADMIN_ALLOWED_ORIGINS' /tmp/scavenger-fox-default.yaml
-          grep -q 'value: "https://fcc.bluestripes.net"' /tmp/scavenger-fox-default.yaml
-          if grep -q 'PHOTO_REVIEW_TOKEN' /tmp/scavenger-fox-default.yaml; then
+          helm lint chart
+          helm lint chart --set enabled=true
+          helm lint fcc-postgres
+          helm lint fcc-postgres --set enabled=true
+
+      - name: Render enabled FCC app database path
+        run: helm template scavenger-fox chart --set enabled=true >/tmp/scavenger-fox-enabled.yaml
+
+      - name: Verify enabled FCC app render matches M14 env contract
+        run: |
+          grep -q 'name: ADMIN_PUBLIC_BASE_URL' /tmp/scavenger-fox-enabled.yaml
+          grep -q 'value: "https://fcc.bluestripes.net/admin"' /tmp/scavenger-fox-enabled.yaml
+          grep -q 'name: ADMIN_ALLOWED_ORIGINS' /tmp/scavenger-fox-enabled.yaml
+          grep -q 'value: "https://fcc.bluestripes.net"' /tmp/scavenger-fox-enabled.yaml
+          if grep -q 'PHOTO_REVIEW_TOKEN' /tmp/scavenger-fox-enabled.yaml; then
             echo "PHOTO_REVIEW_TOKEN should not be rendered for the M14 chart"
             exit 1
           fi
 
-      - name: Render dedicated FCC Postgres chart
-        run: helm template fcc-postgres fcc-postgres >/tmp/fcc-postgres.yaml
+      - name: Render enabled dedicated FCC Postgres chart
+        run: helm template fcc-postgres fcc-postgres --set enabled=true >/tmp/fcc-postgres-enabled.yaml
 
-      - name: Verify FCC app external database config is required
+      - name: Verify paused charts retain only app assets PVC
         run: |
-          if helm template scavenger-fox chart --set database.existingSecret= --set database.urlKey= >/tmp/should-not-render.yaml 2>/tmp/render.err; then
+          helm template scavenger-fox chart >/tmp/scavenger-fox-paused.yaml
+          helm template fcc-postgres fcc-postgres >/tmp/fcc-postgres-paused.yaml
+          test "$(grep -c '^kind:' /tmp/scavenger-fox-paused.yaml)" -eq 1
+          grep -q '^kind: PersistentVolumeClaim$' /tmp/scavenger-fox-paused.yaml
+          grep -q '^  name: scavenger-fox-assets$' /tmp/scavenger-fox-paused.yaml
+          if grep -q '^kind:' /tmp/fcc-postgres-paused.yaml; then
+            echo "paused PostgreSQL chart must render no resources"
+            exit 1
+          fi
+
+      - name: Verify enabled FCC app external database config is required
+        run: |
+          if helm template scavenger-fox chart --set enabled=true --set database.existingSecret= --set database.urlKey= >/tmp/should-not-render.yaml 2>/tmp/render.err; then
             echo "expected render failure when external database secret config is missing"
             exit 1
           fi
           grep -q "database.existingSecret must be set" /tmp/render.err
 
-      - name: Verify FCC Postgres auth secret config is required
+      - name: Verify enabled FCC Postgres auth secret config is required
         run: |
-          if helm template fcc-postgres fcc-postgres --set auth.existingSecret= --set auth.passwordKey= >/tmp/should-not-render-postgres.yaml 2>/tmp/postgres-render.err; then
+          if helm template fcc-postgres fcc-postgres --set enabled=true --set auth.existingSecret= --set auth.passwordKey= >/tmp/should-not-render-postgres.yaml 2>/tmp/postgres-render.err; then
             echo "expected render failure when postgres auth secret config is missing"
             exit 1
           fi

@@ -115,6 +115,30 @@ kubectl -n scavenger-fox create secret generic fcc-app-secrets \
 - The chart does not generate TLS certificate material.
 - `cert-manager` or a pre-created Secret is expected to populate that Secret.
 
+## Pausing, verification, and recovery
+
+Both charts default to `enabled: false` so this repository keeps Scavenger Fox paused. The application chart deliberately continues to render only `scavenger-fox-assets`; it prunes the Deployment, Jobs, Service, Ingress, NetworkPolicies, and ServiceAccount. The PostgreSQL chart renders no resources while paused. Its Argo CD `Application` manifest enables `automated.allowEmpty: true`, allowing an intentional empty render to prune the StatefulSet, Service, and NetworkPolicy.
+
+The existing application assets PVC is neither deleted, recreated, nor renamed. PostgreSQL uses the existing `data-fcc-postgres-0` StatefulSet PVC; the StatefulSet explicitly sets `persistentVolumeClaimRetentionPolicy.whenDeleted: Retain` and `whenScaled: Retain`. This change does not render, delete, recreate, rename, or modify any Secret.
+
+After an authorized merge and reconciliation, verify the shutdown with:
+
+```sh
+argocd app get scavenger-fox
+argocd app get fcc-postgres
+kubectl -n scavenger-fox get deployment,service,ingress,job,networkpolicy,statefulset
+kubectl -n scavenger-fox get pvc scavenger-fox-assets data-fcc-postgres-0
+```
+
+Expected result: the runtime resources are absent, while both PVCs remain `Bound`. Also confirm that no new certificate or ingress errors are occurring. `fcc.bluestripes.net` remains configured in the Cloudflare Tunnel configuration at `/home/gwaland/git-k3s/argo-lab-config.git/applications/networking/cloudflare-tunnel/cloudflare-tunnel-config.yaml`; this pause does not change that external route. It may return an origin error until the app is resumed.
+
+To resume, make a reviewed Git change in two stages:
+
+1. Set the top-level `enabled: true` in `fcc-postgres/values.yaml`, merge it, and wait for the PostgreSQL Argo application and StatefulSet to be `Healthy`/`Ready`.
+2. Then set the top-level `enabled: true` in `chart/values.yaml`, merge it, and wait for the migration hook and application Deployment to become healthy. This ordering ensures the migration job can connect to PostgreSQL.
+
+The live `fcc-postgres` Application currently has no Argo owner and was last applied directly with `kubectl`; its `spec.source` tracks only the `fcc-postgres` Helm chart. Therefore, merging this repository alone does **not** update the live Application's `allowEmpty` setting. Before relying on the empty-chart prune, that Application must be adopted into its managing GitOps repository and reconciled through an approved change. No direct cluster modification is made by this PR.
+
 ## Apply through Argo CD
 
 ```sh
