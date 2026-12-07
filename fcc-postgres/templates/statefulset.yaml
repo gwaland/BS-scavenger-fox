@@ -7,6 +7,9 @@ metadata:
     {{- include "fcc-postgres.labels" . | nindent 4 }}
 spec:
   serviceName: {{ include "fcc-postgres.fullname" . }}
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
   replicas: 1
   revisionHistoryLimit: 2
   selector:
