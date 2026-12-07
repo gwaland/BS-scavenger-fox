@@ -115,6 +115,12 @@ kubectl -n scavenger-fox create secret generic fcc-app-secrets \
 - The chart does not generate TLS certificate material.
 - `cert-manager` or a pre-created Secret is expected to populate that Secret.
 
+## Pausing deployments
+
+Both charts default to `enabled: false` so this repository keeps Scavenger Fox paused. Argo CD will prune the application Deployment, Jobs, Service, Ingress, NetworkPolicies, ServiceAccount, and the PostgreSQL StatefulSet, Service, and NetworkPolicy. The app assets PVC remains rendered. Deleting the PostgreSQL StatefulSet retains its existing PVC under Kubernetes StatefulSet retention behavior.
+
+To resume, set `enabled: true` in both `chart/values.yaml` and `fcc-postgres/values.yaml` in a reviewed Git change.
+
 ## Apply through Argo CD
 
 ```sh

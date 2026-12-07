@@ -1,3 +1,6 @@
+# Set true to deploy Scavenger Fox application resources. The assets PVC is retained while paused.
+enabled: false
+
 replicaCount: 1
 
 image:
